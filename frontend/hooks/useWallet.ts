@@ -10,28 +10,46 @@ export function useWallet() {
 
   useEffect(() => {
     const connectWallet = async () => {
-      if (typeof window.ethereum !== 'undefined') {
+      // Wait for MetaMask to load
+      await new Promise(resolve => setTimeout(resolve, 100));
+      
+      if (typeof window !== 'undefined' && typeof window.ethereum !== 'undefined') {
         try {
-          const accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
-          setAccount(accounts[0]);
-          await checkRoles(accounts[0]);
+          const accounts = await window.ethereum.request({ method: 'eth_accounts' });
+          if (accounts.length > 0) {
+            setAccount(accounts[0]);
+            await checkRoles(accounts[0]);
+          }
         } catch (err) {
           console.error("Error connecting to wallet:", err);
         }
+      } else {
+        console.log("MetaMask not detected");
       }
     };
 
     connectWallet();
 
-    if (window.ethereum) {
+    if (typeof window !== 'undefined' && window.ethereum) {
       window.ethereum.on('accountsChanged', (accounts: string[]) => {
-        setAccount(accounts[0]);
-        checkRoles(accounts[0]);
+        if (accounts.length > 0) {
+          setAccount(accounts[0]);
+          checkRoles(accounts[0]);
+        } else {
+          setAccount('');
+          setIsAdmin(false);
+          setIsAuthority(false);
+        }
+      });
+
+      window.ethereum.on('chainChanged', () => {
+        // Reload the page when chain changes
+        window.location.reload();
       });
     }
 
     return () => {
-      if (window.ethereum) {
+      if (typeof window !== 'undefined' && window.ethereum) {
         window.ethereum.removeAllListeners();
       }
     };

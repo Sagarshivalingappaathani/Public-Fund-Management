@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { ArrowRight, CheckCircle, Coins, Wallet, Vote } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import MetaMaskGuide from "@/components/MetaMaskGuide";
 
 declare global {
   interface Window {
@@ -15,9 +16,20 @@ export default function Home() {
   const [isConnected, setIsConnected] = useState(false);
   const [account, setAccount] = useState<string | null>(null);
   const [isConnecting, setIsConnecting] = useState(false);
+  const [showMetaMaskGuide, setShowMetaMaskGuide] = useState(false);
 
   useEffect(() => {
     checkIfWalletIsConnected();
+    
+    // Check if MetaMask is available after a short delay
+    setTimeout(() => {
+      if (typeof window !== 'undefined' && !window.ethereum) {
+        setShowMetaMaskGuide(true);
+      }
+    }, 1000);
+  }, []);
+
+  useEffect(() => {
   }, []);
 
   const checkIfWalletIsConnected = async () => {
@@ -49,18 +61,78 @@ export default function Home() {
   const connectWallet = async () => {
     try {
       setIsConnecting(true);
-      if (!window.ethereum) {
-        alert("Please install MetaMask!");
+      
+      // Check for MetaMask or other Ethereum providers
+      if (typeof window !== 'undefined') {
+        // Wait a bit for MetaMask to inject
+        await new Promise(resolve => setTimeout(resolve, 100));
+        
+        if (window.ethereum) {
+          console.log("Ethereum provider found:", window.ethereum);
+          
+          const accounts = await window.ethereum.request({
+            method: "eth_requestAccounts",
+          });
+          setIsConnected(true);
+          setAccount(accounts[0]);
+          
+          // Check if we're on the correct network (Sepolia)
+          const chainId = await window.ethereum.request({ method: 'eth_chainId' });
+          console.log("Current chain ID:", chainId);
+          
+          if (chainId !== '0xaa36a7') { // Sepolia chain ID
+            try {
+              await window.ethereum.request({
+                method: 'wallet_switchEthereumChain',
+                params: [{ chainId: '0xaa36a7' }],
+              });
+            } catch (switchError: any) {
+              // If the chain hasn't been added to MetaMask, add it
+              if (switchError.code === 4902) {
+                await window.ethereum.request({
+                  method: 'wallet_addEthereumChain',
+                  params: [{
+                    chainId: '0xaa36a7',
+                    chainName: 'Sepolia Test Network',
+                    nativeCurrency: {
+                      name: 'ETH',
+                      symbol: 'ETH',
+                      decimals: 18,
+                    },
+                    rpcUrls: ['https://sepolia.infura.io/v3/'],
+                    blockExplorerUrls: ['https://sepolia.etherscan.io/'],
+                  }],
+                });
+              }
+            }
+          }
+          
+        } else {
+          // Enhanced error message with installation instructions
+          const installMetaMask = confirm(
+            "MetaMask is required to use this application.\n\n" +
+            "Click OK to install MetaMask, or Cancel to continue without wallet connection.\n\n" +
+            "After installing, please refresh this page."
+          );
+          
+          if (installMetaMask) {
+            window.open('https://metamask.io/download/', '_blank');
+          }
+          return;
+        }
+      } else {
+        alert("Please use a browser that supports Web3 (like Chrome, Firefox, or Brave)");
         return;
       }
-
-      const accounts = await window.ethereum.request({
-        method: "eth_requestAccounts",
-      });
-      setIsConnected(true);
-      setAccount(accounts[0]);
-    } catch (error) {
+      
+    } catch (error: any) {
       console.error("Error connecting wallet:", error);
+      
+      if (error.code === 4001) {
+        alert("Please accept the connection request in MetaMask");
+      } else {
+        alert("Error connecting to wallet: " + error.message);
+      }
     } finally {
       setIsConnecting(false);
     }
@@ -68,8 +140,13 @@ export default function Home() {
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-blue-50 to-indigo-50">
-      <div className="container mx-auto px-4 py-12 md:py-20">
-        <div className="flex flex-col md:flex-row md:items-center md:gap-12">
+      {showMetaMaskGuide ? (
+        <div className="container mx-auto px-4 py-12">
+          <MetaMaskGuide />
+        </div>
+      ) : (
+        <div className="container mx-auto px-4 py-12 md:py-20">
+          <div className="flex flex-col md:flex-row md:items-center md:gap-12">
           {/* Left side content */}
           <div className="flex-1 space-y-6 mb-8 md:mb-0">
             <div className="inline-flex items-center px-3 py-1 rounded-full text-sm font-medium bg-blue-100 text-blue-800 mb-2">
@@ -229,6 +306,7 @@ export default function Home() {
           </div>
         </div>
       </div>
+      )}
     </div>
   );
 }
